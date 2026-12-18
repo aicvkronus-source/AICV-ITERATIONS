@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CornVision AI — Real-Time Corn Plant Detection</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 22v-9" />
+            <path d="M12 13C12 8 7 4 3 4c0 5 4 9 9 9Z" />
+            <path d="M12 13c0-5 5-9 9-9 0 5-4 9-9 9Z" />
+            <path d="M8 21h8" />
+          </svg>
+        </div>
+        <div>
+          <h1>CornVision AI</h1>
+          <p class="subtitle">Real-time Ultralytics YOLO corn plant detector</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="status-pill" id="backendStatus" title="Backend & WebSocket connection status">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">Connecting...</span>
+        </div>
+        <nav class="tab-switcher" role="tablist" aria-label="Detection Modes">
+          <button class="tab-btn active" data-tab="live" role="tab" aria-selected="true">
+            Live Webcam
+          </button>
+          <button class="tab-btn" data-tab="upload" role="tab" aria-selected="false">
+            Image / Video Upload
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <div id="errorBanner" class="error-banner hidden" role="alert">
+      <div class="error-banner-content">
+        <strong id="errorTitle">Notice</strong>
+        <span id="errorMessage"></span>
+      </div>
+      <button id="dismissErrorBtn" class="icon-btn" aria-label="Dismiss error">&times;</button>
+    </div>
+
+    <!-- LIVE WEBCAM TAB -->
+    <main id="liveTab" class="tab-panel active">
+      <div class="workspace-grid">
+        <section class="viewport-card">
+          <div class="video-stage" id="videoStage">
+            <video id="webcamVideo" autoplay playsinline muted></video>
+            <canvas id="overlayCanvas"></canvas>
+            <canvas id="captureCanvas" class="hidden"></canvas>
+
+            <div id="cameraPlaceholder" class="stage-placeholder">
+              <div class="placeholder-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <path d="M23 7l-7 5 7 5V7z" />
+                  <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+                </svg>
+              </div>
+              <h2>Camera is Off</h2>
+              <p>Select a camera and click <strong>Start Camera</strong> to run live corn plant detection.</p>
+            </div>
+
+            <div class="hud-badge hidden" id="liveHudBadge">
+              <span class="rec-dot"></span>
+              <span>LIVE</span>
+              <span id="hudResolution">640px</span>
+            </div>
+          </div>
+
+          <div class="controls-bar">
+            <div class="control-group actions-group">
+              <button id="toggleCameraBtn" class="btn btn-primary">
+                Start Camera
+              </button>
+              <button id="snapshotBtn" class="btn btn-secondary" disabled>
+                Snapshot
+              </button>
+            </div>
+
+            <div class="control-group">
+              <label for="cameraSelect">Camera</label>
+              <select id="cameraSelect" class="select-input">
+                <option value="">Default Camera</option>
+              </select>
+            </div>
+
+            <div class="control-group slider-group">
+              <div class="slider-header">
+                <label for="confidenceSlider">Confidence</label>
+                <span id="confidenceValue" class="mono-badge">0.40</span>
+              </div>
+              <input
+                type="range"
+                id="confidenceSlider"
+                min="0.1"
+                max="0.9"
+                step="0.05"
+                value="0.4"
+              />
+            </div>
+          </div>
+        </section>
+
+        <aside class="sidebar-panel">
+          <div class="stats-grid">
+            <div class="stat-card highlight">
+              <span class="stat-label">Corn Plants Detected</span>
+              <strong class="stat-value" id="plantCount">0</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Inference Time</span>
+              <strong class="stat-value" id="inferenceTime">-- ms</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Live FPS</span>
+              <strong class="stat-value" id="liveFps">0.0</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Device / Input</span>
+              <strong class="stat-value small" id="modelInfo">CPU · 640px</strong>
+            </div>
+          </div>
+
+          <div class="detections-card">
+            <div class="card-header">
+              <h3>Live Detections</h3>
+              <span class="muted" id="droppedInfo">0 dropped</span>
+            </div>
+            <ul id="liveDetectionList" class="detection-list">
+              <li class="empty-item">Waiting for frames...</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- IMAGE / VIDEO UPLOAD TAB -->
+    <main id="uploadTab" class="tab-panel">
+      <div class="upload-layout">
+        <section class="upload-card">
+          <input
+            type="file"
+            id="mediaInput"
+            accept="image/*,video/*"
+            class="hidden"
+          />
+          <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload image or video">
+            <div class="dropzone-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+            </div>
+            <h2>Drop an image or short video here</h2>
+            <p>Supports JPG, PNG, WebP images and MP4, WebM, MOV videos</p>
+            <button type="button" id="browseFileBtn" class="btn btn-primary">
+              Choose File
+            </button>
+          </div>
+
+          <div class="upload-options">
+            <div class="control-group slider-group">
+              <div class="slider-header">
+                <label for="uploadConfidenceSlider">Confidence Threshold</label>
+                <span id="uploadConfidenceValue" class="mono-badge">0.40</span>
+              </div>
+              <input
+                type="range"
+                id="uploadConfidenceSlider"
+                min="0.1"
+                max="0.9"
+                step="0.05"
+                value="0.4"
+              />
+            </div>
+            <div class="selected-file-row">
+              <span id="selectedFileName" class="muted">No file selected</span>
+              <button id="runUploadDetectBtn" class="btn btn-primary" disabled>
+                Run Detection
+              </button>
+            </div>
+          </div>
+
+          <div id="uploadSpinner" class="upload-progress hidden">
+            <div class="spinner"></div>
+            <span id="uploadProgressText">Running YOLO inference...</span>
+          </div>
+        </section>
+
+        <section class="upload-result-card" id="uploadResultCard">
+          <div id="uploadEmptyState" class="stage-placeholder compact">
+            <h2>Detection Results</h2>
+            <p>Upload an image or short video to inspect bounding boxes, counts, and inference metrics.</p>
+          </div>
+
+          <div id="imageResultView" class="result-content hidden">
+            <div class="result-header">
+              <h3>Annotated Image</h3>
+              <a id="downloadImageLink" class="btn btn-secondary btn-sm" download="corn-detected.jpg">
+                Download Image
+              </a>
+            </div>
+            <div class="media-preview-box">
+              <img id="annotatedImagePreview" alt="Annotated corn plant detections" />
+            </div>
+            <div class="stats-grid compact">
+              <div class="stat-card highlight">
+                <span class="stat-label">Detected</span>
+                <strong class="stat-value" id="imgDetCount">0</strong>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Inference Time</span>
+                <strong class="stat-value" id="imgInfTime">-- ms</strong>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Dimensions</span>
+                <strong class="stat-value small" id="imgDimensions">--</strong>
+              </div>
+            </div>
+            <ul id="imageDetectionList" class="detection-list"></ul>
+          </div>
+
+          <div id="videoResultView" class="result-content hidden">
+            <div class="result-header">
+              <h3>Annotated Video Summary</h3>
+              <a id="downloadVideoLink" class="btn btn-secondary btn-sm" download="corn-detected.mp4">
+                Download MP4
+              </a>
+            </div>
+
+            <div class="media-preview-box">
+              <video id="annotatedVideoPlayer" controls playsinline class="hidden"></video>
+              <div id="videoFramePlayer" class="frame-player hidden">
+                <img id="videoFramePreviewImg" alt="Annotated video frame preview" />
+                <div class="frame-scrubber">
+                  <button type="button" id="playFramesBtn" class="btn btn-secondary btn-sm">Play</button>
+                  <input type="range" id="frameScrubberSlider" min="0" max="0" value="0" />
+                  <span id="frameScrubberLabel" class="mono-badge">0 / 0</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="stats-grid compact">
+              <div class="stat-card highlight">
+                <span class="stat-label">Max Corn / Frame</span>
+                <strong class="stat-value" id="vidMaxCount">0</strong>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Avg Inference</span>
+                <strong class="stat-value" id="vidAvgInf">-- ms</strong>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Total Frames</span>
+                <strong class="stat-value" id="vidTotalFrames">0</strong>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Avg Corn / Frame</span>
+                <strong class="stat-value" id="vidAvgCount">0.0</strong>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
